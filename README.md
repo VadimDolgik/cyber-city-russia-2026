@@ -5,6 +5,10 @@
 
 Игра целиком работает в браузере: **без сборщиков, без внешних ассетов и без интернета**. Вся графика рисуется кодом на Canvas (640×360, `image-rendering: pixelated`), звук и музыка синтезируются через Web Audio API. Есть управление с клавиатуры/мыши и тач-управление для телефонов, а также офлайн-режим (PWA + Service Worker).
 
+- 🎮 **Играть онлайн (GitHub Pages):** <https://vadimdolgik.github.io/cyber-city-russia-2026/>
+- 💻 **Репозиторий:** <https://github.com/VadimDolgik/cyber-city-russia-2026>
+- 📱 Ссылка работает с телефона в любом браузере; по HTTPS доступен офлайн-режим (PWA): после первого открытия игру можно запускать без сети и установить на домашний экран.
+
 ![Титульный экран](tests/shots/title.png)
 
 ## Содержание
@@ -192,6 +196,18 @@ tools/
 
 ## Публикация в Git / GitHub
 
+Игра уже опубликована на GitHub Pages: <https://vadimdolgik.github.io/cyber-city-russia-2026/> (репозиторий `VadimDolgik/cyber-city-russia-2026`, ветка `main`, источник Pages — `main / (root)`).
+
+Чтобы обновить игру после правок:
+
+```bash
+git add -A
+git commit -m "Описание изменений"
+git push
+```
+
+Если переносите проект в новый репозиторий с нуля:
+
 ```bash
 git init
 git add -A
@@ -201,4 +217,6 @@ git remote add origin https://github.com/<пользователь>/<репоз�
 git push -u origin main
 ```
 
-Если репозиторий ещё не создан, создайте пустой репозиторий на GitHub (без README и `.gitignore`) и выполните команды выше. Игра не требует сборки — GitHub Pages или любой статический хостинг подойдут сразу. Для игры по HTTPS нужны только `index.html`, `css/`, `js/`, `icons/`, `manifest.webmanifest` и `sw.js`; папки `tests/` и `tools/` можно не публиковать.
+Затем включите Pages: *Settings → Pages → Deploy from a branch → main / (root)*. Игра не требует сборки — GitHub Pages или любой статический хостинг подойдут сразу. Для игры по HTTPS нужны только `index.html`, `css/`, `js/`, `icons/`, `manifest.webmanifest` и `sw.js`; папки `tests/` и `tools/` можно не публиковать.
+
+После обновления файлов, попавших в кэш Service Worker (`sw.js`), увеличьте `VERSION` в `sw.js` (например, `cc-russia-2026-v2`) — старый кэш будет удалён при активации нового воркера.
