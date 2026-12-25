@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#05070d">
+  <meta name="description" content="CYBER CITY: RUSSIA 2026 — пиксельный 2D экшен: боец ВДВ в синей беретке прорубается через заснеженные дворы, улицы, завод и центр города к Мех-Дону. Работает в браузере, офлайн и на тач-экранах.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CYBER CITY 2026">
+  <title>CYBER CITY: RUSSIA 2026 — пиксельный экшен</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Игровое поле 640×360 (масштабируется на весь экран с сохранением пропорций) -->
+  <div id="stage">
+    <canvas id="game" width="640" height="360" aria-label="Игровое поле CYBER CITY: RUSSIA 2026"></canvas>
+  </div>
+
+  <!-- ГЛАВНОЕ МЕНЮ -->
+  <section id="title-screen" class="screen screen-title" aria-label="Главное меню">
+    <div class="title-wrap">
+      <div class="kicker">СЕКТОР 26 · ЗИМА 2026 · НЕО-МОСКВА</div>
+      <h1 class="logo">
+        <span class="logo-cyber">CYBER CITY</span>
+        <span class="logo-russia">RUSSIA 2026</span>
+      </h1>
+      <div class="tagline">ДЕСАНТНИК ПРОТИВ МЕХ-СИНДИКАТА</div>
+      <p class="title-desc">Дворы. Улицы. Завод. Центр. Четыре района под снегом и неоном. Прорубайся сквозь гопоту, мафиози, киберснайперов, дронов и мех-боссов — и доберись до самого Мех-Дона.</p>
+      <div class="portrait-hint">ПОВЕРНИТЕ УСТРОЙСТВО ГОРИЗОНТАЛЬНО — ТАК БОЛЬШЕ ЭКРАНА И УДОБНЕЕ УПРАВЛЯТЬ.</div>
+      <div class="menu">
+        <button id="btn-start" class="btn btn-primary" type="button">&#9654; НАЧАТЬ ШТУРМ</button>
+        <button id="btn-howto" class="btn" type="button">КАК ИГРАТЬ</button>
+        <button id="btn-sound" class="btn btn-ghost" type="button">ЗВУК: ВКЛ</button>
+      </div>
+      <div class="title-foot">
+        <span id="best-score" class="best">ЛУЧШИЙ РЕЗУЛЬТАТ: 0</span>
+        <span class="key-hint">ENTER — СТАРТ · РАБОТАЕТ ОФЛАЙН · ЕСТЬ ТАЧ-УПРАВЛЕНИЕ</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- СВОДКА ПЕРЕД РАЙОНОМ -->
+  <section id="briefing-screen" class="screen screen-center hidden" aria-hidden="true" aria-label="Сводка перед районом">
+    <div class="card brief-card">
+      <div class="card-top">
+        <span id="brief-num" class="kicker">РАЙОН 1 / 4</span>
+        <span class="kicker dim">СВОДКА ШТАБА</span>
+      </div>
+      <h2 id="brief-title" class="card-title">ДВОРЫ</h2>
+      <div id="brief-sub" class="card-sub">СПАЛЬНЫЙ РАЙОН · 19:40</div>
+      <div id="brief-objective" class="brief-objective">ЦЕЛЬ: зачистить район</div>
+      <p id="brief-text" class="brief-text">Сводка штаба загружается…</p>
+      <div class="brief-progress" aria-hidden="true"><div id="brief-bar" class="brief-bar"></div></div>
+      <div class="card-actions">
+        <button id="brief-start" class="btn btn-primary" type="button">В БОЙ &#9654;</button>
+        <span class="key-hint">ENTER / КЛИК — НАЧАТЬ · ВЫХОД ИЗ РАЙОНА ОТКРЫВАЕТСЯ ПОСЛЕ ЗАЧИСТКИ</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ИНСТРУКТАЖ -->
+  <section id="howto-screen" class="screen screen-center hidden" aria-hidden="true" role="dialog" aria-label="Как играть">
+    <div class="card howto-card">
+      <div class="card-top">
+        <span class="kicker">ИНСТРУКТАЖ</span>
+        <span class="kicker dim">ПАМЯТКА БОЙЦУ</span>
+      </div>
+      <h2 class="card-title small">КАК ИГРАТЬ</h2>
+      <div class="howto-grid">
+        <div class="howto-col">
+          <h3>КЛАВИАТУРА И МЫШЬ</h3>
+          <ul class="keys">
+            <li><b>A / D</b> или <b>&larr; &rarr;</b> — движение</li>
+            <li><b>Пробел / W / &uarr;</b> — прыжок (держи — выше)</li>
+            <li><b>Shift</b> — рывок с короткой неуязвимостью</li>
+            <li><b>Мышь</b> — прицел, <b>ЛКМ</b> — огонь</li>
+            <li><b>R</b> — перезарядка</li>
+            <li><b>1–5</b>, <b>Q / E</b> — смена оружия</li>
+            <li><b>P / Esc</b> — пауза, <b>M</b> — звук</li>
+          </ul>
+        </div>
+        <div class="howto-col">
+          <h3>ТАЧ-ЭКРАН</h3>
+          <ul class="keys">
+            <li><b>Левый стик</b> — движение</li>
+            <li><b>Правый стик</b> — прицел и автоматический огонь</li>
+            <li><b>ПРЫЖОК</b>, <b>РЫВОК</b>, <b>СМЕНА</b> — кнопки действия</li>
+            <li><b>II ПАУЗА</b> — внизу по центру</li>
+          </ul>
+          <h3>ТАКТИКА</h3>
+          <ul class="keys">
+            <li>Зачисти район — откроется выход дальше.</li>
+            <li>Красный луч — прицел снайпера.</li>
+            <li>Красный круг на снегу — сюда упадёт мина.</li>
+            <li>Рывок, дробовик в упор и плазма по толпе.</li>
+            <li>Аптечки и патроны выпадают из врагов.</li>
+            <li>Не стой на месте — двигайся и меняй оружие.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card-actions">
+        <button id="btn-howto-close" class="btn btn-primary" type="button">ПОНЯТНО</button>
+        <button id="btn-howto-back" class="btn btn-ghost" type="button">НАЗАД</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПАУЗА -->
+  <section id="pause-screen" class="screen screen-center hidden" aria-hidden="true" aria-label="Пауза">
+    <div class="card card-small">
+      <div class="card-top">
+        <span class="kicker">ПАУЗА</span>
+        <span class="kicker dim">СВОДКА</span>
+      </div>
+      <h2 class="card-title">ПЕРЕДЫШКА</h2>
+      <div id="pause-stats" class="stats"></div>
+      <div class="card-actions col">
+        <button id="btn-resume" class="btn btn-primary" type="button">ПРОДОЛЖИТЬ &#9654;</button>
+        <button id="btn-restart-level" class="btn" type="button">НАЧАТЬ РАЙОН ЗАНОВО</button>
+        <div class="btn-row">
+          <button id="btn-pause-sound" class="btn btn-ghost" type="button">ЗВУК: ВКЛ</button>
+          <button id="btn-pause-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПОРАЖЕНИЕ -->
+  <section id="gameover-screen" class="screen screen-center hidden" aria-hidden="true" aria-label="Боец пал">
+    <div class="card card-small danger">
+      <div class="card-top">
+        <span id="go-kicker" class="kicker red">РАЙОН 1 · ДВОРЫ</span>
+        <span class="kicker dim">СИГНАЛ ПОТЕРЯН</span>
+      </div>
+      <h2 class="card-title red">БОЕЦ ПАЛ</h2>
+      <div class="card-sub">Синдикат пока празднует. Но недолго.</div>
+      <div id="go-stats" class="stats"></div>
+      <div id="go-best" class="best-line">ЛУЧШИЙ РЕЗУЛЬТАТ: 0</div>
+      <div class="card-actions col">
+        <button id="btn-retry" class="btn btn-primary" type="button">ПОПРОБОВАТЬ СНОВА &#8635;</button>
+        <button id="btn-go-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+      </div>
+      <div class="key-hint center">ENTER / R — ПОВТОРИТЬ РАЙОН · ESC — В МЕНЮ</div>
+    </div>
+  </section>
+
+  <!-- ПОБЕДА -->
+  <section id="victory-screen" class="screen screen-center hidden" aria-hidden="true" aria-label="Победа">
+    <div class="card card-small victory">
+      <div class="card-top">
+        <span class="kicker gold">МИССИЯ ВЫПОЛНЕНА</span>
+        <span class="kicker dim">СЕКТОР 26 СВОБОДЕН</span>
+      </div>
+      <h2 class="card-title gold">ЦЕНТР ВЗЯТ</h2>
+      <div class="card-sub">Мех-Дон повержен. Информационная блокада снята. Город снова дышит.</div>
+      <div class="rank-row">
+        <span class="rank-label">ЗВАНИЕ</span>
+        <span id="vic-rank" class="rank">ЛЕГЕНДА ВДВ</span>
+      </div>
+      <div class="score-row">
+        <span class="rank-label">ИТОГОВЫЕ ОЧКИ</span>
+        <span id="vic-score" class="score-big">0</span>
+      </div>
+      <div id="vic-stats" class="stats"></div>
+      <div id="vic-best" class="best-line">ЛУЧШИЙ РЕЗУЛЬТАТ: 0</div>
+      <div class="card-actions col">
+        <button id="btn-victory-again" class="btn btn-primary" type="button">НОВЫЙ ШТУРМ &#9654;</button>
+        <button id="btn-victory-menu" class="btn btn-ghost" type="button">В МЕНЮ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ТАЧ-УПРАВЛЕНИЕ (поверх всего экрана, только на сенсорных устройствах) -->
+  <div id="touch-ui" class="hidden" aria-hidden="true">
+    <div id="stick-move" class="stick stick-move" aria-label="Движение">
+      <div class="stick-knob"></div>
+      <span class="stick-label">ХОД</span>
+    </div>
+    <div id="stick-aim" class="stick stick-aim" aria-label="Прицел и огонь">
+      <div class="stick-knob"></div>
+      <span class="stick-label">ОГОНЬ</span>
+    </div>
+    <button id="btn-touch-swap" class="tbtn tbtn-swap" type="button" aria-label="Сменить оружие">СМЕНА</button>
+    <button id="btn-touch-jump" class="tbtn tbtn-jump" type="button" aria-label="Прыжок">ПРЫЖОК</button>
+    <button id="btn-touch-dash" class="tbtn tbtn-dash" type="button" aria-label="Рывок">РЫВОК</button>
+    <button id="touch-pause" class="tbtn tbtn-pause" type="button" aria-label="Пауза">II ПАУЗА</button>
+  </div>
+
+  <!-- СКРИПТЫ (классические, без сборщика и внешних зависимостей) -->
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/px.js"></script>
+  <script src="js/sprites-hero.js"></script>
+  <script src="js/sprites-grunts.js"></script>
+  <script src="js/sprites-bosses.js"></script>
+  <script src="js/sprites-props.js"></script>
+  <script src="js/backdrop.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/combat.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

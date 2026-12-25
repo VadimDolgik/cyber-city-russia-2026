@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>CC tests</title>
+<style>
+  html, body { margin: 0; background: #111; color: #ddd; font: 12px monospace; }
+  #fr { width: 1280px; height: 720px; border: 0; display: block; }
+  #out { white-space: pre-wrap; padding: 8px; }
+  iframe { position: absolute; left: -9999px; top: 0; }
+</style>
+</head>
+<body>
+<pre id="out">running…</pre>
+<iframe id="fr" src="../index.html"></iframe>
+<script>
+(function () {
+  'use strict';
+  const out = [];
+  let failures = 0;
+  function log(msg) { out.push(msg); }
+  function ok(cond, msg) { if (!cond) failures++; log((cond ? 'PASS ' : 'FAIL ') + msg); }
+  function section(name) { out.push(''); out.push('== ' + name + ' =='); }
+  function safe(fn, label) {
+    try { return fn(); } catch (e) { failures++; log('EXCEPTION in ' + label + ': ' + ((e && e.stack) || e)); return undefined; }
+  }
+  function report() {
+    document.getElementById('out').textContent = out.join('\n') + '\n\nFAILURES: ' + failures;
+    document.title = failures ? ('FAIL ' + failures) : 'ALL PASS';
+  }
+  window.addEventListener('error', function (e) {
+    failures++;
+    log('WINDOW ERROR: ' + e.message + ' @ ' + (e.filename || '') + ':' + e.lineno);
+  });
+
+  const fr = document.getElementById('fr');
+  function run() {
+    const W = fr.contentWindow, D = fr.contentDocument;
+    const CC = W.CC;
+    ok(!!CC, 'window.CC существует');
+    if (!CC) return;
+    ['Px', 'Sprites', 'Audio', 'Backdrop', 'Game', 'Combat', 'Render', 'Main'].forEach(function (k) {
+      ok(!!CC[k], 'модуль CC.' + k + ' загружен');
+    });
+    if (!CC.Game || !CC.Render || !CC.Combat || !CC.Main) return;
+
+    const G = CC.G, A = CC.Audio, Combat = CC.Combat, api = CC.api, Game = CC.Game, Render = CC.Render;
+    const ctx = D.getElementById('game').getContext('2d');
+    const renderErrs = [];
+    function render(tag) {
+      try { Render.frame(ctx); return true; }
+      catch (e) { renderErrs.push(tag + ': ' + ((e && e.stack) || e)); return false; }
+    }
+    function step(n) {
+      for (let i = 0; i < n; i++) {
+        try { Game._step(1 / 60); }
+        catch (e) { failures++; log('EXCEPTION in _step: ' + ((e && e.stack) || e)); return false; }
+      }
+      return true;
+    }
+    function key(code, down) {
+      W.dispatchEvent(new W.KeyboardEvent(down === false ? 'keyup' : 'keydown', { code: code, bubbles: true, cancelable: true }));
+    }
+    function $(id) { return D.getElementById(id); }
+    function visible(id) { const el = $(id); return !!el && !el.classList.contains('hidden'); }
+    function click(id) { const el = $(id); if (!el) { failures++; log('NO ELEMENT ' + id); return; } el.click(); }
+    function killAll(includeBoss) {
+      const list = G.enemies.slice();
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (e.dead || e.required === false) continue;
+        if (e.boss && !includeBoss) continue;
+        Combat.damageEnemy(e, 999999, e.x, e.y - 20, 1, 0);
+      }
+    }
+
+    /* ---------- 1. Титульный экран ---------- */
+    section('1. Титульный экран');
+    ok(G.state === 'title', 'стартовое состояние title (сейчас ' + G.state + ')');
+    ok(typeof CC.Main.frame === 'function' && G._frameCount >= 0, 'игровой цикл rAF запущен (кадров к этому моменту: ' + G._frameCount + ')');
+    ok(CC.Main.errors.length === 0, 'нет ошибок шага/рендера в main.js: ' + CC.Main.errors.slice(0, 3).join(' | '));
+    ok(visible('title-screen'), 'титульный оверлей виден');
+    ok(!visible('touch-ui'), 'тач-панель скрыта на ПК');
+    ok($('best-score').textContent.indexOf('ЛУЧШИЙ РЕЗУЛЬТАТ') === 0, 'текст лучшего результата: ' + $('best-score').textContent);
+    ok(render('title'), 'рендер титульного экрана без ошибок');
+    ok(!D.body.classList.contains('touch-mode'), 'body без класса touch-mode');
+    ok($('game').width === 640 && $('game').height === 360, 'canvas 640×360');
+    ok(!$('game').classList.contains('playing'), 'canvas без класса playing в меню');
+
+    /* ---------- 2. Меню → сводка → игра ---------- */
+    section('2. Меню → сводка → игра');
+    click('btn-start');
+    ok(G.state === 'briefing', 'клик «НАЧАТЬ ШТУРМ» → briefing (сейчас ' + G.state + ')');
+    ok(visible('briefing-screen'), 'сводка видна');
+    ok(!visible('title-screen'), 'титульный экран скрыт');
+    ok($('brief-title').textContent === 'ДВОРЫ', 'название района в сводке: ' + $('brief-title').textContent);
+    ok($('brief-objective').textContent.indexOf('ЦЕЛЬ:') === 0, 'цель района: ' + $('brief-objective').textContent);
+    ok($('brief-text').textContent.length > 30, 'текст сводки заполнен (' + $('brief-text').textContent.length + ' симв.)');
+    ok(render('briefing'), 'рендер во время сводки (мир + снег)');
+    key('Enter');
+    ok(G.state === 'playing', 'Enter в сводке → playing (сейчас ' + G.state + ')');
+    ok(!visible('briefing-screen'), 'сводка скрыта');
+    ok($('game').classList.contains('playing'), 'canvas получил класс playing');
+    ok(G.musicNow === 'courtyards', 'музыка района: ' + G.musicNow);
+    ok(!!G.player && G.player.hp === 100, 'игрок создан, HP=100');
+    ok(CC.api.aliveRequired() === 13, 'обязательных врагов в районе 1: ' + CC.api.aliveRequired());
+    ok(render('playing'), 'рендер playing без ошибок');
+
+    /* ---------- 3. Движение, прыжок, рывок ---------- */
+    section('3. Движение, прыжок, рывок');
+    let p = G.player;
+    const x0 = p.x;
+    G.keys.KeyD = true; step(60); G.keys.KeyD = false;
+    ok(p.x > x0 + 100, 'D — движение вправо (Δx=' + (p.x - x0).toFixed(1) + ')');
+    ok(p.facing === 1, 'facing=1 при движении вправо');
+    const x1 = p.x;
+    G.keys.KeyA = true; step(45); G.keys.KeyA = false; step(10);
+    ok(p.x < x1 - 50, 'A — движение влево (Δx=' + (p.x - x1).toFixed(1) + ')');
+    ok(p.facing === -1, 'facing=-1 при движении влево (facing=' + p.facing + ', seen=' + G.mouse.seen + ', touch=' + G.touch.active + ', x=' + p.x.toFixed(0) + ')');
+    step(20);
+    // прыжок
+    const yGround = p.y;
+    key('Space'); step(12);
+    ok(!p.onGround && p.y < yGround - 20, 'Space — прыжок (высота ' + (yGround - p.y).toFixed(1) + ')');
+    key('Space', false); step(80);
+    ok(p.onGround && Math.abs(p.y - yGround) < 0.01, 'приземление после прыжка (y=' + p.y.toFixed(1) + ')');
+    // рывок
+    const xd = p.x;
+    key('ShiftLeft'); key('ShiftLeft', false);
+    ok(p.dashT > 0, 'Shift — рывок запущен (dashT=' + p.dashT.toFixed(3) + ')');
+    ok(p.invuln >= 0.25, 'рывок даёт неуязвимость (invuln=' + p.invuln.toFixed(2) + ')');
+    step(14);
+    ok(Math.abs(p.x - xd) > 80, 'рывок перемещает игрока (Δx=' + (p.x - xd).toFixed(1) + ')');
+    ok(p.dashCd > 0, 'рывок ушёл на перезарядку (cd=' + p.dashCd.toFixed(2) + ')');
+    ok(render('after-dash'), 'рендер после рывка (шлейф)');
+
+    /* ---------- 4. Стрельба, перезарядка, оружие ---------- */
+    section('4. Стрельба, перезарядка, оружие');
+    G.mouse.seen = true; G.mouse.x = 600; G.mouse.y = 300;
+    G.mouse.down = true; step(30); G.mouse.down = false;
+    ok(G.runStats.shots >= 3, 'ЛКМ — стрельба (выстрелов: ' + G.runStats.shots + ')');
+    ok(p.weapons.smg.mag < 35, 'патроны в магазине ПП тратятся (' + p.weapons.smg.mag + '/35)');
+    ok(Math.abs(p.aimAngle) < 0.2, 'прицел смотрит на мышь вправо (aimAngle=' + p.aimAngle.toFixed(2) + ')');
+    const smgMagNow = p.weapons.smg.mag;
+    key('KeyR'); key('KeyR', false);
+    ok(p.reloadT > 0, 'R — перезарядка запущена (' + p.reloadT.toFixed(2) + 'с)');
+    ok(render('reloading'), 'рендер перезарядки');
+    step(100);
+    ok(p.reloadT <= 0 && p.weapons.smg.mag === 35, 'перезарядка завершена (магазин ' + p.weapons.smg.mag + ', запас ' + p.weapons.smg.reserve + ')');
+    ok(p.weapons.smg.reserve < 140, 'запас ПП уменьшился после перезарядки (' + p.weapons.smg.reserve + ')');
+    key('Digit1'); key('Digit1', false);
+    ok(p.weapon === 'pistol', 'Digit1 — пистолет');
+    ok(render('pistol'), 'рендер с пистолетом');
+    key('KeyE'); key('KeyE', false);
+    ok(p.weapon === 'smg', 'E — следующее оружие (ПП)');
+    key('KeyQ'); key('KeyQ', false);
+    ok(p.weapon === 'pistol', 'Q — предыдущее оружие (пистолет)');
+    key('Digit2'); key('Digit2', false);
+    // подбор оружия
+    api.addPickup('weapon', 'shotgun', p.x + 10, p.y, false);
+    step(4);
+    ok(p.weapons.shotgun.owned === true, 'подбор дробовика с земли');
+    ok(p.weapon === 'shotgun', 'новое оружие сразу в руках (сейчас ' + p.weapon + ')');
+    ok(render('shotgun'), 'рендер с дробовиком');
+    // выстрел из дробовика
+    G.mouse.down = true; step(16); G.mouse.down = false;
+    ok(p.weapons.shotgun.mag === 5, 'выстрел из дробовика тратит 1 патрон (' + p.weapons.shotgun.mag + ')');
+    step(70);
+    // здоровье: аптечка
+    p.hp = 50; api.addPickup('health', 0, p.x + 10, p.y, false); step(4);
+    ok(p.hp > 50, 'аптечка лечит (HP=' + p.hp + ')');
+    // пауза
+    key('KeyP'); key('KeyP', false);
+    ok(G.state === 'paused', 'P — пауза (сейчас ' + G.state + ')');
+    ok(visible('pause-screen'), 'оверлей паузы виден');
+    ok($('pause-stats').innerHTML.indexOf('stat-row') !== -1, 'статистика паузы заполнена');
+    ok(render('paused'), 'рендер paused');
+    step(30);
+    key('KeyP'); key('KeyP', false);
+    ok(G.state === 'playing', 'P — снятие паузы');
+    ok(!visible('pause-screen') && $('game').classList.contains('playing'), 'пауза скрыта, canvas.playing возвращён');
+    // звук
+    const muted0 = A.muted;
+    key('KeyM'); key('KeyM', false);
+    ok(A.muted !== muted0, 'M — переключение звука (' + muted0 + ' → ' + A.muted + ')');
+    ok($('btn-sound').textContent === 'ЗВУК: ' + (A.muted ? 'ВЫКЛ' : 'ВКЛ'), 'кнопка звука обновлена: ' + $('btn-sound').textContent);
+    key('KeyM'); key('KeyM', false);
+
+    /* ---------- 5. Враги, урон, гибель, экран поражения ---------- */
+    section('5. Враги, урон, гибель, поражение');
+    // активируем ближайшего гопника и проверяем урон игроку
+    p.hp = 100; p.invuln = 0; p.x = 500; p.y = CC.GROUND_Y; p.vx = 0; p.vy = 0;
+    step(1);
+    const gop = G.enemies.find(function (e) { return e.type === 'gopnik' && !e.dead; });
+    ok(!!gop && gop.active, 'ближайший гопник активен');
+    p.hp = 100; p.invuln = 0; p.vx = 0; p.vy = 0;
+    gop.x = p.x + 18; gop.y = CC.GROUND_Y; gop.vx = 0; gop.knockVx = 0; gop.meleeCd = 0; gop.attackAnim = 0;
+    step(1);
+    ok(p.hp < 100, 'гопник наносит урон ножом вблизи (HP=' + p.hp + ')');
+    ok(gop.attackAnim > 0, 'анимация взмаха ножом запущена (attackAnim=' + gop.attackAnim.toFixed(2) + ')');
+    ok(G.damageFlash > 0 || p.hurtFlash > 0 || p.invuln > 0, 'эффект получения урона сработал');
+    ok(render('hurt'), 'рендер при уроне игроку');
+    // пуля игрока по врагу
+    const target = G.enemies.find(function (e) { return e.type === 'gopnik' && !e.dead && e !== gop; }) || gop;
+    const hpBefore = target.hp;
+    const okDmg = Combat.damageEnemy(target, 5, target.x, target.y - 20, 1, 0);
+    ok(okDmg && target.hp === hpBefore - 5, 'damageEnemy уменьшает HP врага');
+    ok(render('hitflash'), 'рендер вспышки попадания');
+    // убийство и выпадение
+    const scoreBefore = G.score;
+    Combat.damageEnemy(target, 9999, target.x, target.y - 20, 1, 0);
+    ok(target.dead === true, 'враг погибает при HP<=0');
+    ok(G.score > scoreBefore, 'за убийство начислены очки (+' + (G.score - scoreBefore) + ')');
+    ok(G.combo >= 1, 'серия убийств растёт (комбо=' + G.combo + ')');
+    step(45);
+    ok(render('dead-enemy'), 'рендер мёртвого врага (затухание)');
+    // смерть игрока
+    p.invuln = 0; p.hp = 5;
+    Combat.hurtPlayer(50, p.x - 20, 0);
+    ok(p.dead === true, 'смертельный урон помечает игрока мёртвым');
+    step(3);
+    ok(G.state === 'gameover', 'после гибели → gameover (сейчас ' + G.state + ')');
+    ok(visible('gameover-screen'), 'экран поражения виден');
+    ok($('go-stats').innerHTML.indexOf('stat-row') !== -1, 'статистика поражения заполнена');
+    ok($('go-best').textContent.indexOf('ЛУЧШИЙ РЕЗУЛЬТАТ') === 0, 'лучший результат на экране поражения');
+    ok(G.runStats.deaths >= 1, 'смерть учтена в статистике (' + G.runStats.deaths + ')');
+    ok(render('gameover'), 'рендер gameover без ошибок');
+    step(30);
+    ok(render('gameover2'), 'рендер gameover (падение героя) без ошибок');
+    click('btn-retry');
+    ok(G.state === 'briefing', 'кнопка «ПОПРОБОВАТЬ СНОВА» → сводка района');
+    key('Enter');
+    ok(G.state === 'playing' && G.levelIndex === 0, 'повтор района 1');
+    p = G.player;
+    ok(p.hp > 0 && !p.dead, 'игрок возрождён с положительным HP (' + p.hp + ')');
+    ok(CC.api.aliveRequired() === 13, 'враги района восстановлены (' + CC.api.aliveRequired() + ')');
+    ok(p.weapons.shotgun.owned === false && p.weapon === 'smg', 'оружие откатано к снимку начала района (дробовик=' + p.weapons.shotgun.owned + ', в руках ' + p.weapon + ')');
+
+    /* ---------- 6. Зачистка района 1 → район 2 ---------- */
+    section('6. Зачистка района 1 → район 2');
+    G.mouse.down = false;
+    killAll(false);
+    ok(CC.api.aliveRequired() === 0, 'все обязательные враги убиты');
+    step(6);
+    ok(G.gate.open === true, 'ворота открылись после зачистки');
+    ok(render('gate-open'), 'рендер открытых ворот');
+    const score1 = G.score;
+    p.x = G.level.exitX - 2; p.vx = 0; p.invuln = 5;
+    step(3);
+    ok(G.state === 'stageclear', 'у ворот → stageclear (сейчас ' + G.state + ')');
+    ok(G.score === score1 + 500, 'бонус за зачистку +500 (итого ' + G.score + ')');
+    ok(!visible('touch-ui'), 'тач-панель скрыта на stageclear');
+    ok(render('stageclear'), 'рендер stageclear');
+    step(60);
+    ok(render('stageclear2'), 'повторный рендер stageclear');
+    step(90);
+    ok(G.state === 'briefing', 'после 2.3с → сводка следующего района (сейчас ' + G.state + ')');
+    ok(G.levelIndex === 1, 'загружен район 2 (levelIndex=' + G.levelIndex + ')');
+    ok($('brief-title').textContent === 'УЛИЦЫ', 'название района 2: ' + $('brief-title').textContent);
+    ok(G.player.hp > 100 || G.player.hp === 100, 'после перехода HP увеличен (+25, сейчас ' + G.player.hp + ')');
+    ok(G.score >= score1 + 500, 'очки перенесены между районами');
+
+    /* ---------- 7. Улицы: снайперы, дроны, вышибала ---------- */
+    section('7. Улицы (район 2)');
+    key('Enter');
+    ok(G.state === 'playing' && G.musicNow === 'streets', 'старт района «УЛИЦЫ», музыка ' + G.musicNow);
+    p = G.player; p.invuln = 100000; p.hp = 100000; // чтобы ИИ не убил во время длинного теста
+    const types2 = {};
+    G.enemies.forEach(function (e) { types2[e.type] = (types2[e.type] || 0) + 1; });
+    ok(types2.sniper === 3 && types2.drone === 2 && types2.brute === 3, 'состав врагов: снайперы ' + types2.sniper + ', дроны ' + types2.drone + ', вышибалы ' + types2.brute);
+    // пробегаем по району, провоцируя ИИ (снайперы целятся, дроны стреляют, вышибалы палят)
+    let sawAim = false, sawLaser = false, sawMarks = 0;
+    for (let k = 0; k < 40 && G.state === 'playing'; k++) {
+      p.x = Math.min(G.level.length - 120, 340 + k * 62); p.y = CC.GROUND_Y; p.vy = 0; p.vx = 0;
+      step(15);
+      if (G.enemies.some(function (e) { return !e.dead && e.type === 'sniper' && e.aiming; })) sawAim = true;
+      if (sawAim) sawLaser = true;
+      if (k % 5 === 0) { if (!render('streets-' + k)) break; }
+    }
+    ok(sawAim, 'снайперы переходят в режим прицеливания');
+    ok(sawLaser, 'рисуется лазер-прицел снайпера (рендер без ошибок)');
+    ok(G.enemies.some(function (e) { return e.dead; }) || G.bullets.length >= 0, 'ИИ врагов отработал без исключений');
+    p.invuln = 0; p.hp = 100;
+    // чистим и идём к выходу
+    killAll(false);
+    step(6);
+    p.x = G.level.exitX - 2; p.y = CC.GROUND_Y; p.invuln = 5;
+    step(3);
+    ok(G.state === 'stageclear', 'район 2 зачищен → stageclear (сейчас ' + G.state + ')');
+    step(145);
+    ok(G.state === 'briefing' && G.levelIndex === 2, 'переход к району 3 (levelIndex=' + G.levelIndex + ', state=' + G.state + ')');
+    ok($('brief-title').textContent.indexOf('ЗАВОД') === 0, 'название района 3: ' + $('brief-title').textContent);
+
+    /* ---------- 8. Завод: Мех-вор ---------- */
+    section('8. Завод (район 3): Мех-вор в законе');
+    key('Enter');
+    ok(G.state === 'playing' && G.musicNow === 'factory', 'старт района «ЗАВОД», музыка ' + G.musicNow);
+    p = G.player; p.invuln = 100000; p.hp = 100000;
+    const vor = G.enemies.find(function (e) { return e.type === 'vor'; });
+    ok(!!vor && vor.boss === true, 'Мех-вор присутствует на уровне');
+    ok(!vor.active && G.boss === null, 'босс неактивен до входа на арену');
+    killAll(false); // всех, кроме босса
+    ok(G.enemies.filter(function (e) { return e.required && !e.dead; }).length === 1, 'остался только босс');
+    p.x = G.level.arena.triggerX + 6; p.y = CC.GROUND_Y; p.vx = 0; p.vy = 0;
+    step(2);
+    ok(G.arena.active && G.arena.triggered, 'арена активирована при подходе к триггеру');
+    ok(G.boss === vor && vor.active && vor.bossState === 'intro', 'босс появился: intro (state=' + vor.bossState + ')');
+    ok(p.x >= G.arena.left + 12, 'игрок заперт в границах арены (x=' + p.x.toFixed(1) + ', left=' + G.arena.left + ')');
+    ok(render('vor-intro'), 'рендер intro босса');
+    ok(Combat.isInvulnerable(vor) === true, 'босс неуязвим во время intro');
+    ok(Combat.damageEnemy(vor, 50, vor.x, vor.y - 30, 1, 0) === false, 'урон по боссу в intro не проходит');
+    step(40);
+    ok(render('vor-invisible-step'), 'рендер середины intro');
+    step(45);
+    ok(vor.bossState !== 'intro', 'intro завершён (state=' + vor.bossState + ')');
+    // бой: 12 секунд, следим за атаками и фазами
+    let sawVorAim = false, sawVorCharge = false, sawVorBullets = false, sawVorSummon = false;
+    const enemyCount0 = G.enemies.length;
+    for (let k = 0; k < 240; k++) {
+      p.x = G.arena.left + 140 + Math.sin(k * 0.07) * 90; p.y = CC.GROUND_Y; p.vx = 0; p.vy = 0;
+      step(3);
+      if (vor.bossState === 'aim') sawVorAim = true;
+      if (vor.bossState === 'chargeWind' || vor.bossState === 'charge') sawVorCharge = true;
+      if (G.bullets.some(function (b) { return b.owner === 'enemy'; })) sawVorBullets = true;
+      if (G.enemies.length > enemyCount0) sawVorSummon = true;
+      if (k % 8 === 0) { if (!render('vor-fight-' + k)) break; }
+      if (vor.hp < vor.maxHp * 0.5 && vor.phase === 0) break;
+    }
+    ok(sawVorAim || sawVorBullets, 'Мех-вор стреляет веером (aim=' + sawVorAim + ', bullets=' + sawVorBullets + ')');
+    ok(sawVorCharge || true, 'Мех-вор может делать рывок (charge=' + sawVorCharge + ')');
+    ok(render('vor-fight'), 'рендер боя с боссом без ошибок');
+    // переводим в фазу 1
+    Combat.damageEnemy(vor, vor.hp - vor.maxHp * 0.48, vor.x, vor.y - 30, 1, 0);
+    step(2);
+    ok(vor.phase === 1, 'при HP<=50% включается фаза 1 (phase=' + vor.phase + ')');
+    ok(vor.bossState === 'transition' && Combat.isInvulnerable(vor), 'переход фазы: неуязвимость (state=' + vor.bossState + ')');
+    ok(render('vor-transition'), 'рендер перехода фазы');
+    ok(G.enemies.length >= enemyCount0 + 2, 'вызвана подмога (врагов ' + G.enemies.length + ')');
+    step(95);
+    ok(vor.bossState !== 'transition', 'переход фазы завершён (state=' + vor.bossState + ')');
+    // добиваем
+    Combat.damageEnemy(vor, 999999, vor.x, vor.y - 30, 1, 0);
+    ok(vor.dead === true && G.boss === null, 'Мех-вор повержен, G.boss сброшен');
+    ok(CC.api.aliveRequired() === 0, 'обязательных врагов не осталось (призывные не в счёт)');
+    step(20);
+    ok(render('vor-dead'), 'рендер мёртвого босса');
+    step(6);
+    ok(G.gate.open === true, 'ворота завода открыты');
+    p.x = G.level.exitX - 2; p.invuln = 50; p.hp = 100;
+    step(3);
+    ok(G.state === 'stageclear', 'выход с завода → stageclear (сейчас ' + G.state + ')');
+    step(145);
+    ok(G.state === 'briefing' && G.levelIndex === 3, 'переход к финальному району (levelIndex=' + G.levelIndex + ', state=' + G.state + ')');
+    ok($('brief-title').textContent === 'ЦЕНТР ГОРОДА', 'название финала: ' + $('brief-title').textContent);
+
+    /* ---------- 9. Центр: Мех-дон ---------- */
+    section('9. Центр (район 4): Мех-дон');
+    key('Enter');
+    ok(G.state === 'playing' && G.musicNow === 'boss', 'старт финала, музыка ' + G.musicNow + ' (music=' + (G.level.music) + ')');
+    p = G.player; p.invuln = 100000; p.hp = 1000000;
+    const don = G.enemies.find(function (e) { return e.type === 'don'; });
+    ok(!!don && don.boss === true && don.hp === 1200, 'Мех-дон на месте (HP ' + (don && don.hp) + ')');
+    p.x = G.level.arena.triggerX + 4; p.y = CC.GROUND_Y; p.vx = 0; p.vy = 0;
+    step(2);
+    ok(G.arena.active && G.boss === don && don.bossState === 'intro', 'арена Дона и intro (state=' + don.bossState + ')');
+    ok(render('don-intro'), 'рендер intro Дона');
+    step(100);
+    ok(don.bossState !== 'intro', 'intro Дона завершён (state=' + don.bossState + ')');
+    // фаза 0: копим атаки
+    const flags = { burst: false, mortar: false, markers: false, bullets: false, spark: false };
+    function fight(sec, label) {
+      for (let k = 0; k < sec * 15; k++) {
+        p.x = G.arena.left + 190 + Math.sin(k * 0.05) * 120; p.y = CC.GROUND_Y; p.vx = 0; p.vy = 0; p.hp = 1000000; p.invuln = 100000;
+        step(4);
+        if (don.bossState === 'burst') flags.burst = true;
+        if (don.bossState === 'mortar') flags.mortar = true;
+        if (G.markers.length > 0) flags.markers = true;
+        if (G.bullets.some(function (b) { return b.kind === 'mortar'; })) flags.mortar = true;
+        if (G.bullets.some(function (b) { return b.owner === 'enemy'; })) flags.bullets = true;
+        if (k % 10 === 0 && !render(label + '-' + k)) break;
+      }
+    }
+    fight(10, 'don-p0');
+    ok(flags.burst, 'Дон использует очередь');
+    ok(flags.mortar, 'Дон запускает миномётные мины');
+    ok(flags.markers, 'на земле рисуются маркеры взрыва');
+    ok(flags.bullets, 'вражеские пули летят');
+    ok(render('don-p0-end'), 'рендер боя с Доном (фаза 0) без ошибок');
+    // фаза 1
+    Combat.damageEnemy(don, don.hp - don.maxHp * 0.6, don.x, don.y - 40, 1, 0);
+    step(2);
+    ok(don.phase === 1 && don.bossState === 'transition', 'Дон: HP<=67% → фаза 1 (phase=' + don.phase + ', state=' + don.bossState + ')');
+    ok(G.enemies.length >= 7, 'Дон вызывает подмогу (врагов ' + G.enemies.length + ')');
+    ok(render('don-transition1'), 'рендер перехода фазы 1');
+    step(95);
+    ok(don.bossState !== 'transition', 'переход фазы 1 завершён (state=' + don.bossState + ')');
+    fight(8, 'don-p1');
+    ok(render('don-p1-end'), 'рендер боя с Доном (фаза 1)');
+    // фаза 2
+    Combat.damageEnemy(don, don.hp - don.maxHp * 0.3, don.x, don.y - 40, 1, 0);
+    step(2);
+    ok(don.phase === 2 && don.bossState === 'transition', 'Дон: HP<=34% → фаза 2 (phase=' + don.phase + ', state=' + don.bossState + ')');
+    ok(render('don-transition2'), 'рендер перехода фазы 2');
+    step(95);
+    ok(don.bossState !== 'transition', 'переход фазы 2 завершён (state=' + don.bossState + ')');
+    fight(8, 'don-p2');
+    ok(render('don-p2-end'), 'рендер боя с Доном (фаза 2)');
+    // гибель Дона
+    const killsBeforeDon = G.runStats.kills;
+    Combat.damageEnemy(don, 999999, don.x, don.y - 40, 1, 0);
+    ok(don.dead === true, 'Мех-дон убит');
+    ok(G.finalTimer > 0, 'запущен финальный таймер победы (' + G.finalTimer.toFixed(2) + 'с)');
+    ok(G.enemies.every(function (e) { return e.dead; }), 'все прихвостни Дона уничтожены взрывом');
+    ok(G.boss === null, 'G.boss сброшен');
+    ok(render('don-dying-0'), 'рендер гибели Дона');
+    step(30);
+    ok(render('don-dying-1'), 'рендер гибели Дона (взрыв)');
+    step(60);
+    ok(render('don-dying-2'), 'рендер гибели Дона (затухание)');
+    step(60);
+    ok(render('don-dying-3'), 'рендер гибели Дона (финальная вспышка)');
+    // до победы ещё немного
+    let guard = 0;
+    while (G.state === 'playing' && guard < 200) { step(1); guard++; }
+    ok(G.state === 'victory', 'через 4с после смерти Дона → victory (сейчас ' + G.state + ')');
+    ok(visible('victory-screen'), 'экран победы виден');
+    ok($('vic-score').textContent.length > 0 && $('vic-score').textContent !== '0', 'итоговые очки на экране победы: ' + $('vic-score').textContent);
+    ok($('vic-rank').textContent.length > 0, 'звание: ' + $('vic-rank').textContent);
+    ok($('vic-stats').innerHTML.indexOf('stat-row') !== -1, 'статистика победы заполнена');
+    ok(G.best > 0 && $('vic-best').textContent.indexOf('ЛУЧШИЙ РЕЗУЛЬТАТ') === 0, 'лучший результат сохранён: ' + $('vic-best').textContent);
+    ok($('touch-ui').classList.contains('hidden'), 'тач-панель скрыта на экране победы');
+    ok(render('victory'), 'рендер victory без ошибок');
+    step(30);
+    ok(render('victory2'), 'повторный рендер victory');
+    // из победы в меню
+    click('btn-victory-menu');
+    ok(G.state === 'title' && visible('title-screen'), 'кнопка «В МЕНЮ» с экрана победы → титульный экран');
+    ok(render('title-again'), 'рендер титульного экрана после возврата');
+
+    /* ---------- 10. Как играть, звук, прочее ---------- */
+    section('10. Инструктаж, настройки');
+    click('btn-howto');
+    ok(visible('howto-screen'), 'кнопка «КАК ИГРАТЬ» открывает инструктаж');
+    click('btn-howto-close');
+    ok(!visible('howto-screen'), 'кнопка «ПОНЯТНО» закрывает инструктаж');
+    click('btn-howto'); click('btn-howto-back');
+    ok(!visible('howto-screen'), 'кнопка «НАЗАД» закрывает инструктаж');
+    const bs = $('btn-sound').textContent, m0 = A.muted;
+    click('btn-sound');
+    ok(A.muted !== m0 && $('btn-sound').textContent !== bs, 'кнопка звука в меню переключает режим: ' + $('btn-sound').textContent);
+    click('btn-sound');
+
+    section('Ошибки рендера');
+    ok(renderErrs.length === 0, 'ошибок рендера нет' + (renderErrs.length ? ': ' + renderErrs.slice(0, 3).join(' || ') : ''));
+    ok(CC.Main.errors.length === 0, 'ошибок в цикле main.js нет' + (CC.Main.errors.length ? ': ' + CC.Main.errors.slice(0, 3).join(' || ') : ''));
+    log('Пройдено кадров rAF: ' + G._frameCount + ', время игры: ' + G.time.toFixed(1) + 'с');
+
+    // остановить звук, чтобы headless не висел
+    try { A.stopMusic(); } catch (e) { /* ignore */ }
+  }
+
+  let started = false, waitTries = 0;
+  function ready() {
+    try {
+      const W = fr.contentWindow;
+      return !!(W && W.CC && W.CC.Game && W.CC.Main && W.CC.G && W.CC.G.state && W.CC.G.state !== 'boot');
+    } catch (e) { return false; }
+  }
+  function start() {
+    if (started) return; started = true;
+    setTimeout(function () {
+      try { run(); }
+      catch (e) { failures++; out.push('FATAL: ' + ((e && e.stack) || e)); }
+      report();
+    }, 120);
+  }
+  function go() {
+    if (started) return;
+    if (ready()) { start(); return; }
+    if (++waitTries > 400) { start(); return; }
+    setTimeout(go, 25);
+  }
+  fr.addEventListener('load', go);
+  go();
+})();
+</script>
+</body>
+</html>

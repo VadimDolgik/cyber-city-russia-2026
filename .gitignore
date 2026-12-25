@@ -1,0 +1,14 @@
+# Временные файлы тестов и скриншотов
+_shot.html
+tests/_out.html
+tests/_err.txt
+tests/_measure.html
+tests/_sw.html
+tests/_phone.html
+tests/swcheck.html
+
+# Python / ОС
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
